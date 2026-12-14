@@ -1,4 +1,4 @@
-Pet Appearance Overrides 1.0.0
+Pet Appearance Overrides 1.0.1
 Warhammer 40,000 Rogue Trader | Built against 1.7.1.2340
 
 Close the game and install the mod ZIP with ModFinder RT. For manual
@@ -25,5 +25,14 @@ If you disable the mod while paused, reload the save to restore game models.
 To uninstall, close the game and remove this mod through ModFinder RT
 or remove its folder. Back up Settings.xml to retain your preferences.
 
-Offline checks covered model IDs, both Harmony patches and profile persistence.
+Version 1.0.1 retains replacement models through scene cleanup. Update with
+the game closed and keep Settings.xml. Restart the game and load a save
+before the parade or another encounter to test the transition. The game
+can still hide pets during dialogue, idle animations and cutscenes.
+If a model stays invisible, note the time and keep GameLogFull.txt.
+Search for [PetAppearanceOverrides] and Combat pet for visibility details.
+
+Offline checks covered model IDs, both Harmony patches, profile persistence
+and simulated asset retention.
 Live view changes, pet colours and transitions still need in-game testing.
+

@@ -19,7 +19,33 @@ class Test {
   try{Run(args);return 0;}catch(Exception e){Console.WriteLine(e);return 1;}
  }
  static void Check(bool ok,string detail){if(!ok)throw new Exception(detail);}
+ sealed class Bundle {public int Requests=1;}
+ static void Transitions(){
+  var cache=new ModelCache<Bundle>();
+  var bundles=new Dictionary<string,Bundle>{{"eagle",new Bundle()},{"raven",new Bundle()}};
+  Func<string,Bundle> request=id=>{
+   if(!bundles.TryGetValue(id,out var b))return null;
+   b.Requests++;return b;
+  };
+  Func<Bundle,bool> alive=b=>b!=null&&b.Requests>0;
+  Action<string> release=id=>bundles[id].Requests--;
+  Check(!cache.Keep(null,request,alive)&&!cache.Keep("missing",request,alive),"no model");
+  foreach(var id in bundles.Keys){
+   Check(cache.Keep(id,request,alive),"first load");
+   release(id); // scene cleanup drops the game's own reference
+   for(int i=0;i<20;i++)Check(cache.Keep(id,request,alive),"reuse after transition");
+   Check(bundles[id].Requests==1,"one retained reference per asset");
+  }
+  bundles["raven"].Requests=0;
+  bundles["raven"]=new Bundle();
+  Check(cache.Keep("raven",request,alive)&&bundles["raven"].Requests==2,"reacquire destroyed bundle");
+  cache.ReleaseAll(alive,release);
+  cache.ReleaseAll(alive,release);
+  Check(bundles["eagle"].Requests==0&&bundles["raven"].Requests==1,"balanced release");
+  Console.WriteLine("Simulated area cleanup, reuse, reacquisition and release passed.");
+ }
  static void Run(string[] args){
+  Transitions();
   var xml=new XmlSerializer(typeof(Settings));
   var s=new Settings();
   Check(default(Look)==Look.Automatic && s.Get("game","RT")==Look.Automatic && s.Get("game","other")==Look.Automatic && s.Profiles.Count==0,"initial defaults");

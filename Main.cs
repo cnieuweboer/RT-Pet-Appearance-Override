@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
 using Kingmaker;
+using Kingmaker.BundlesLoading;
 using Kingmaker.EntitySystem.Entities;
 using Kingmaker.Enums;
 using Kingmaker.ResourceLinks;
@@ -48,7 +49,35 @@ namespace PetAppearanceOverrides {
    return look>=Look.Dogmatic&&look<=Look.Heretical?row[(int)look-2]:null;
   }
  }
+ // One additional bundle request per distinct replacement, shared by all
+ // its users. A hidden view can survive several area/scene load cycles.
+ public sealed class ModelCache<T> where T:class {
+  readonly Dictionary<string,T> held=new Dictionary<string,T>();
+  public bool Keep(string id,Func<string,T> acquire,Func<T,bool> alive){
+   if(string.IsNullOrEmpty(id))return false;
+   if(held.TryGetValue(id,out var value)&&alive(value))return true;
+   held.Remove(id);
+   value=acquire(id);
+   if(!alive(value))return false;
+   held.Add(id,value);
+   return true;
+  }
+  public void ReleaseAll(Func<T,bool> alive,Action<string> release){
+   foreach(var pair in held.ToArray()){
+    held.Remove(pair.Key);
+    if(alive(pair.Value))release(pair.Key);
+   }
+  }
+ }
  public static class Main {
+  static readonly ModelCache<AssetBundle> models=new ModelCache<AssetBundle>();
+  static readonly Dictionary<string,string> combatState=new Dictionary<string,string>();
+  static bool Alive(AssetBundle b)=>b;
+  static bool KeepModel(string id){
+   if(models.Keep(id,BundlesLoadService.Instance.RequestBundleForAsset,Alive))return true;
+   Error(new InvalidOperationException("Cannot retain pet model "+id+". Using vanilla model."));
+   return false;
+  }
   static Settings settings;
   static UnityModManager.ModEntry entry;
   static bool enabled=true;
@@ -118,7 +147,7 @@ namespace PetAppearanceOverrides {
    try{
     if(!enabled||settings.Profiles.Count==0)return original;
     var id=Target(view.Owner as BaseUnitEntity);
-    if(!string.IsNullOrEmpty(id)&&id!=original&&new UnitViewLink{AssetId=id}.Exists())return id;
+    if(!string.IsNullOrEmpty(id)&&id!=original&&new UnitViewLink{AssetId=id}.Exists()&&KeepModel(id))return id;
    }catch(Exception ex){Error(ex);}
    return original;
   }
@@ -127,7 +156,7 @@ namespace PetAppearanceOverrides {
     var id=Target(__0 as BaseUnitEntity);
     if(string.IsNullOrEmpty(id)||id==__result?.AssetId)return;
     var link=new UnitViewLink{AssetId=id};
-    if(link.Exists())__result=link;
+    if(link.Exists()&&KeepModel(id))__result=link;
    }catch(Exception ex){Error(ex);}
   }
   static void Add(BaseUnitEntity unit,bool active){
@@ -140,6 +169,9 @@ namespace PetAppearanceOverrides {
    var main=player?.MainCharacterEntity;
    roster.Clear();party.Clear();
    if(main==null||string.IsNullOrEmpty(player.GameId)||Game.Instance.IsUnloading){
+    combatState.Clear();
+    if(main==null&&Game.IsInMainMenu)
+     models.ReleaseAll(Alive,id=>BundlesLoadService.Instance.UnloadBundleForAsset(id));
     seen.Clear();pending.Clear();campaign=selected=null;return;
    }
    if(campaign!=player.GameId){campaign=player.GameId;selected=null;seen.Clear();pending.Clear();}
@@ -147,12 +179,46 @@ namespace PetAppearanceOverrides {
    foreach(var u in player.Party)Add(u,true);
    foreach(var u in player.ActiveCompanions)Add(u,false);
    foreach(var u in player.RemoteCompanions)Add(u,false);
+   if(enabled&&player.IsInCombat&&Game.Instance.CurrentMode==Kingmaker.GameModes.GameModeType.Default){
+    foreach(var owner in party){
+     if(settings.Get(campaign,owner.UniqueId)==Look.Automatic)continue;
+     try{CheckCombatView(owner);}catch(Exception ex){Error(ex);}
+    }
+   }else combatState.Clear();
    if((pending.Count==0&&(!enabled||settings.Profiles.Count==0))||player.IsInCombat||Game.Instance.CurrentMode!=Kingmaker.GameModes.GameModeType.Default)return;
    foreach(var owner in roster){
     var id=owner.UniqueId;
     if(!pending.Contains(id)&&(!enabled||settings.Get(campaign,id)==Look.Automatic))continue;
     try{Refresh(owner,id);}catch(Exception ex){Error(ex);}
    }
+  }
+  // Diagnostic only. Do not force a hidden unit into play or replace a
+  // view while combat commands can still reference its animation manager.
+  static void CheckCombatView(BaseUnitEntity owner){
+   var part=owner.GetOptional<UnitPartPetOwner>();
+   var pet=part?.PetUnit;
+   if(pet==null||pet.Master!=owner||part.PetType==PetType.Servitor)return;
+   var view=pet.View;
+   string state=part.PetType+" inGame="+pet.IsInGame+" combat="+pet.IsInCombat;
+   if(!view)state+=" no view";
+   else{
+    int total=0,missing=0,active=0;
+    foreach(var r in view.Renderers){
+     if(!r)continue;
+     if(r is SkinnedMeshRenderer skin){if(!skin.sharedMesh)missing++;}
+     else if(r is MeshRenderer){
+      var filter=r.GetComponent<MeshFilter>();
+      if(!filter)continue;
+      if(!filter.sharedMesh)missing++;
+     }else continue;
+     total++;
+     if(r.enabled&&r.gameObject.activeInHierarchy)active++;
+    }
+    state+=" "+view.name+" visible="+view.IsVisible+" active="+active+"/"+total+" missingMeshes="+missing;
+   }
+   if(combatState.TryGetValue(owner.UniqueId,out var last)&&last==state)return;
+   combatState[owner.UniqueId]=state;
+   entry.Logger.Log("Combat pet "+state);
   }
   static void Refresh(BaseUnitEntity owner,string id){
    var pet=owner.GetOptional<UnitPartPetOwner>()?.PetUnit;
@@ -166,7 +232,7 @@ namespace PetAppearanceOverrides {
    if(!changed&&string.IsNullOrEmpty(target))return;
    if(!string.IsNullOrEmpty(target)){
     var link=new UnitViewLink{AssetId=target};
-    if(!link.Exists())return;
+    if(!link.Exists()||!KeepModel(target))return;
     var prefab=link.Load();
     if(!prefab)return;
     if(old.name==prefab.name||old.name==prefab.name+"(Clone)"){

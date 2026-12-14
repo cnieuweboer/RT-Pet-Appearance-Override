@@ -2,7 +2,13 @@
 
 Choose a pet appearance for each character in Warhammer 40,000 Rogue Trader. This standalone Unity Mod Manager mod supports the Cyber-Mastiff, Cyber-Eagle, Psyber-Raven and Servo-Skull Swarm. It uses the game's own models and leaves conviction ranks, abilities and idle behaviour unchanged.
 
-**[Download version 1.0.0](https://github.com/cnieuweboer/RT-Pet-Appearance-Override/raw/refs/heads/main/dist/PetAppearanceOverrides-1.0.0.zip)** · Built against Rogue Trader 1.7.1.2340
+**[Download version 1.0.1](https://github.com/cnieuweboer/RT-Pet-Appearance-Override/raw/refs/heads/main/dist/PetAppearanceOverrides-1.0.1.zip)** · Built against Rogue Trader 1.7.1.2340
+
+## What's new in 1.0.1
+
+Fixes an issue where pets with appearance overrides could stay invisible when combat started after a scene transition. The mod keeps the selected models loaded across transitions. Both the Dogmatic Psyber-Raven and Cyber-Eagle were verified in the parade encounter. Scripted hiding and idle departures remain unchanged.
+
+To update, close the game and install the new ZIP over the previous version. Keep `Settings.xml` to preserve your selections.
 
 ## Installation and use
 
